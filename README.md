@@ -2,6 +2,8 @@
 
 <p align=center>Spider-Man: Web of Shadows (Xbox 360) running natively on the Nintendo Switch, as a static recompilation.</p>
 
+<p align=center><a href="https://github.com/Zumoly/smwos-nx/releases/download/v0.1.28/smwos-nx-teaser.mp4"><img src="https://github.com/Zumoly/smwos-nx/releases/download/v0.1.28/smwos-nx-teaser-preview.webp" width="640" alt="Swinging and fighting on a real Switch, with the ZR and Y prompts"></a></p>
+
 The game's PowerPC code is translated to C++ and compiled for the Switch, and its Direct3D calls are drawn with deko3d. It
 is not an emulator. The port is built on
 [renut_nx_ultimate_base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base) by ChanseyIsTheBest.
