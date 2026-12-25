@@ -4,6 +4,7 @@ app/assets/
 app/generated/*
 !app/generated/rexglue.cmake
 app/out/
+app/cache/
 out/
 *.xex
 *.iso

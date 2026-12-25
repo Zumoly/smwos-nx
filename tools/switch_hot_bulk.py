@@ -82,6 +82,9 @@ def symbols(elf):
 
 def demangled_kind(name, by_name, in_place=frozenset()):
     """('gen', 'sub_X') for generated code, ('hook', 'sub_X') for a hook's copy or original, ('host', name)."""
+    # smwos-nx (2026-12-24): LTO's clones of a generated function (__imp__sub_X.constprop.0, .part.0, .isra.0, .cold,
+    # .lto_priv.0) are that function's own code: before, their samples counted as "host" and the list missed them.
+    name = re.sub(r'(?:\.(?:constprop|part|isra|cold|lto_priv)(?:\.\d+)?)+$', '', name)
     m = re.fullmatch(r'(?:__imp__)?(sub_[0-9A-F]{8})', name)
     if m:
         sub = m.group(1)

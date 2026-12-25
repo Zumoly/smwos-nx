@@ -262,6 +262,36 @@ namespace {
 std::atomic<uint32_t> g_rex_progress{0};
 std::atomic<uint32_t> g_rex_progress_sleepers{0};
 }  // namespace
+#if defined(__SWITCH__)
+// smwos-nx (2026-12-25, fps in big fights; timing only): a low priority guest thread's Sleep(0) (XThread::Delay) was
+// always a 100 us sleep, 0.2-0.4 ms on the console: ~14 ms of a 72 ms frame for the main thread waiting for its jobs, and
+// a late start for each worker. With this, the first one after 200 us of anything else is a plain yield, and the rest end
+// early at RexProgressBump (the title: a job group is finished). g_rex_smart_nap_override: 0 / 1 from a title's test.
+REXCVAR_DEFINE_BOOL(switch_smart_nap, false, "Kernel",
+                    "Switch: Sleep(0) of a low priority guest thread yields at first, then sleeps up to 100 us or until "
+                    "the title reports progress. false: always 100 us");
+extern "C" std::atomic<int> g_rex_smart_nap_override;
+std::atomic<int> g_rex_smart_nap_override{-1};
+extern "C" bool RexSmartNap() {
+  const int forced = g_rex_smart_nap_override.load(std::memory_order_relaxed);
+  if (!(forced >= 0 ? forced != 0 : REXCVAR_GET(switch_smart_nap))) return false;
+  using Clock = std::chrono::steady_clock;
+  thread_local Clock::time_point previous{};
+  thread_local uint32_t seen = 0;
+  const uint32_t progress = g_rex_progress.load(std::memory_order_acquire);
+  if (Clock::now() - previous > std::chrono::microseconds(200) || progress != seen) {
+    sched_yield();
+  } else {
+    g_rex_progress_sleepers.fetch_add(1, std::memory_order_seq_cst);
+    RexSwitchWaitIfEqual(reinterpret_cast<volatile uint32_t*>(&g_rex_progress), progress, 100000);
+    g_rex_progress_sleepers.fetch_sub(1, std::memory_order_relaxed);
+  }
+  seen = progress;  // a bump during the wait or since: one more look without sleeping
+  previous = Clock::now();
+  __sync_synchronize();
+  return true;
+}
+#endif
 extern "C" void RexProgressBump() {
   g_rex_progress.fetch_add(1, std::memory_order_release);
 #if defined(__SWITCH__)

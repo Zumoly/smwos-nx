@@ -532,7 +532,7 @@ std::vector<ScriptedPress> ParseInputScript(const std::string& text) {
       static const std::pair<const char*, uint16_t> kButtons[] = {
           {"UP", 0x0001},    {"DOWN", 0x0002}, {"LEFT", 0x0004}, {"RIGHT", 0x0008}, {"START", 0x0010},
           {"BACK", 0x0020},  {"LB", 0x0100},   {"RB", 0x0200},   {"A", 0x1000},     {"B", 0x2000},
-          {"X", 0x4000},     {"Y", 0x8000}};
+          {"X", 0x4000},     {"Y", 0x8000},   {"LS", 0x0040},   {"RS", 0x0080}};
       for (const auto& [button, bits] : kButtons)
         if (name == button) {
           ScriptedPress press{seconds, bits, hold};
@@ -862,13 +862,25 @@ X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration
   if (!REXCVAR_GET(input_rumble)) {
     vibration = &no_rumble;
   }
+  // smwos-nx (2026-12-17, the user: "joycons rumble too when using pro controller"): with input_single_player every
+  // controller is this user's, so handheld Joy-Cons buzzed along with the Pro Controller. When the user has more than
+  // one real pad and one of them gave input last (active_devices_), only that one rumbles; the others get zero (so a
+  // pad set down mid-rumble stops).
+  DeviceId in_hand = active_devices_.Active(user_index);
+  size_t real_pads = 0;
+  for (DeviceId id : ids) {
+    const DeviceInfo* info = DeviceInfoFor(id);
+    if (info && !info->synthetic) ++real_pads;
+  }
+  const bool only_in_hand = real_pads > 1 && std::find(ids.begin(), ids.end(), in_hand) != ids.end();
   for (DeviceId id : ids) {
     auto* driver = DriverForDevice(id);
     const DeviceInfo* info = DeviceInfoFor(id);
     if (!driver || !info) {
       continue;
     }
-    X_RESULT result = driver->SetDeviceVibration(id, vibration);
+    X_RESULT result =
+        driver->SetDeviceVibration(id, only_in_hand && !info->synthetic && id != in_hand ? &no_rumble : vibration);
     if (info->synthetic) {
       any_synthetic = true;
       continue;

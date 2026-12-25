@@ -34,6 +34,9 @@
 #include <rex/ui/keybinds.h>
 #include <rex/ui/ui_event.h>
 #include <rex/ui/virtual_key.h>
+namespace rex::ui {
+bool GameInputBlocked();  // smwos-nx: imgui_dialog.h without its imgui
+}
 #include <rex/input/rumble_shaper.h>  // port 543
 
 #include <switch.h>
@@ -88,6 +91,11 @@ REXCVAR_DEFINE_STRING(input_menu_combo, "A+B+X+Y+L+R", "Input",
                       "MINUS LSTICK RSTICK UP DOWN LEFT RIGHT SL SR, joined by + (for example \"L+R+MINUS\"). A name "
                       "not known, or a single button, keeps A+B+X+Y+L+R. While two or more of its L, R, ZL and ZR are "
                       "held, its other buttons do not reach the game");
+// smwos-nx (2026-12-26, the user: "I dont know the shortcut to open cheats, assign it to - hold").
+REXCVAR_DEFINE_INT32(input_minus_hold_ms, 0, "Input",
+                     "Holding - (alone) this many milliseconds opens the game menu at the cheats (the F9 bind). A shorter "
+                     "press reaches the game when - is let go. 0: off, - goes to the game at once")
+    .range(0, 3000);
 // Port 560 (me2a-nx v1.0.2, the user there: "Remove/disable the legacy popup menu triggered by L + R + D-Pad"): the SDK's
 // developer windows on L+R and the D-pad can be turned off, for a game that uses L and R with the D-pad (the windows
 // opened mid-game). The game menu (input_menu_combo) and the L+R+ZL / ZR and L3+R3 shortcuts are not changed.
@@ -589,6 +597,9 @@ struct SwitchInputDriver::Slot {
    * See DispatchMenuShortcuts.
    */
   uint64_t menu_shortcuts = 0;
+  // smwos-nx (input_minus_hold_ms): 0 up, 1 held and not yet known, 2 the menu's (or another combination's) until let go.
+  int minus_state = 0;
+  std::chrono::steady_clock::time_point minus_since{}, minus_tap_until{};
   // Port 934 (input_menu_combo_also): the state of the second set (rex/input/switch/combo_also.h).
   rex::input::switchpad::ComboAlso combo_also;
   // Port 206 (sims3-nx's): ZL and ZR seen during the current L+R hold (the two trigger shortcuts below).
@@ -1368,6 +1379,38 @@ void SwitchInputDriver::Poll(size_t index) {
     const uint64_t first = combo & kHeldFirst;
     if (std::popcount(first) >= 2 && (held & first) == first)
       held &= ~(combo & ~first);
+  }
+  if (const int hold_ms = REXCVAR_GET(input_minus_hold_ms); hold_ms > 0) {  // smwos-nx
+    const auto now = std::chrono::steady_clock::now();
+    if (!(held & HidNpadButton_Minus)) {
+      if (slot.minus_state == 1)  // a short press: the game's, from now, long enough for it to be seen
+        slot.minus_tap_until = now + std::chrono::milliseconds(120);
+      slot.minus_state = 0;
+      if (now < slot.minus_tap_until)
+        held |= HidNpadButton_Minus;
+    } else {
+      constexpr uint64_t kButtons = 0xFFFF;  // A to the D-pad; the sticks' directions above may be anything
+      if (slot.minus_state == 0) {
+        slot.minus_state = 1;
+        slot.minus_since = now;
+      }
+      if (slot.minus_state == 1 && rex::ui::GameInputBlocked())
+        slot.minus_state = 2;
+      if (slot.minus_state == 1 && (held & kButtons & ~uint64_t(HidNpadButton_Minus)))
+        slot.minus_since = now;  // with another button: not the hold, but still a press when it is let go
+      if (slot.minus_state == 1 && now - slot.minus_since >= std::chrono::milliseconds(hold_ms)) {
+        slot.minus_state = 2;
+        auto press = [] {
+          rex::ui::KeyEvent keystroke(nullptr, rex::ui::VirtualKey::kF9, 1, false, false, false, false, false);
+          rex::ui::ProcessKeyEvent(keystroke);
+        };
+        rex::ui::Window* const window = window_ui_.load(std::memory_order_acquire);
+        if (!window || !window->app_context().CallInUIThread(press))
+          press();
+        REXLOG_INFO("menu shortcut: the cheats (- held)");
+      }
+      held &= ~uint64_t(HidNpadButton_Minus);
+    }
   }
   // Port 934 (mua2-nx): input_menu_combo_also. Held whole, none of its buttons reaches the game until all are up again; one pressed
   // alone reaches it input_menu_combo_also_wait_ms late, or never if the rest follows.

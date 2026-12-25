@@ -1119,6 +1119,28 @@ void PresentLocked(VideoState &s, const PresentImage *image, uint64_t swap = 0) 
   if (s.swap_chain->needsResize() || s.resize_requested.exchange(false, std::memory_order_acq_rel))
     RebuildSwapChain(s);
   PrepareGameGammaLocked(s);     // banjo-nx (2026-10-20, banjo_renut_game_gamma)
+#if defined(__SWITCH__) && defined(PLUME_DEKO3D)
+  // Sample the resolved RGB image before scanout. Bound readbacks to startup.
+  static unsigned smwos_frame = 0;
+  if (smwos_frame < 9000 && ++smwos_frame % 300 == 60) {
+    rex::ui::RawImage probe;
+    if (image && image->texture && image->descriptor != kInvalidDescriptor &&
+        CaptureFrameLocked(s, *image, probe)) {
+      uint32_t hash = 2166136261u, lit = 0, peak = 0;
+      for (size_t i = 0; i + 3 < probe.data.size(); i += 4) {
+        const uint32_t rgb = uint32_t(probe.data[i]) + probe.data[i+1] + probe.data[i+2];
+        lit += rgb > 48;
+        if (rgb > peak) peak = rgb;
+        hash = (hash ^ rgb) * 16777619u;
+      }
+      REXLOG_INFO("[smwos] frame {} front {:08X} slot {} {}x{} RGB hash {:08X} lit {} peak {}",
+                  smwos_frame, s.last_front_buffer, image->descriptor, probe.width, probe.height, hash, lit, peak);
+    } else {
+      REXLOG_INFO("[smwos] frame {} front {:08X} valid image {} readback unavailable",
+                  smwos_frame, s.last_front_buffer, bool(image && image->texture));
+    }
+  }
+#endif
   ServeCaptureLocked(s, image);  // banjo-nx: test captures (banjo_renut_capture.h)
   if (s.swap_framebuffers.empty()) {
     // Minimized or failed resize: keep the frame ring moving without a present.

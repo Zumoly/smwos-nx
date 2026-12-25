@@ -960,10 +960,23 @@ GameMenuDialog::GameMenuDialog(rex::ui::ImGuiDrawer* drawer, std::filesystem::pa
       immediate_drawer_(std::move(immediate_drawer)) {
   rex::ui::RegisterBind("bind_game_menu", "F8", "Open or close the game menu (A+B+X+Y+L+R on the Switch)",
                         [this] { Toggle(); });
+  // smwos-nx (2026-12-26, the user: "assign it to - hold"): the menu at its first cheat (the Switch: minus held).
+  rex::ui::RegisterBind("bind_cheats_menu", "F9", "Open the game menu at the cheats (hold - on the Switch)", [this] {
+    if (state_ != State::kClosed)
+      return;
+    Open();
+    tab_ = kSettings;
+    for (size_t i = 0; i < settings_.size(); ++i)
+      if (settings_[i].key.rfind("cheat_", 0) == 0) {
+        row_[kSettings] = int(i);
+        break;
+      }
+  });
 }
 
 GameMenuDialog::~GameMenuDialog() {
   rex::ui::UnregisterBind("bind_game_menu");
+  rex::ui::UnregisterBind("bind_cheats_menu");
   if (state_ != State::kClosed)
     rex::ui::SetGameInputBlocked(false);
 }

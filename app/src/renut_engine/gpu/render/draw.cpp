@@ -441,6 +441,11 @@ REXCVAR_DEFINE_BOOL(banjo_renut_stream_second_sighting, true, "Banjo/Enhancement
                     "while its mark holds. Exact. In-run A/B target 71")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // bangaio-nx (2026-10-29): see QuadIndexBuffer.
+// smwos-nx (2026-12-23, fps in fights): UpIndexDraw below.
+REXCVAR_DEFINE_BOOL(smwos_up_index_cache, true, "Banjo/Enhancements",
+                    "Web of Shadows: the index lists copied with each draw are recognised by their content and drawn from "
+                    "a kept copy instead of being read, ranged and uploaded again. false: as before. Read at start")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_renut_quad_indices, true, "Banjo/Enhancements",
                     "Renut's renderer: a non-indexed quad-list draw (Bangai-O's sprites and missiles: 79k of 129k draws "
                     "a second in a PC gameplay run) is drawn with one index buffer made once, 0,1,2,0,2,3 then 4,5,6,4,"
@@ -8807,6 +8812,123 @@ void TrackIndices(const IndexKey &key, u32 lo, u32 max_index) {
   g_stream_cache_bytes += bytes;
 }
 
+// smwos-nx (2026-12-23, smwos_up_index_cache): indices that came with the draw (call.up_indices), kept by content.
+// Web of Shadows' index buffer headers go stale before the render thread reads them, so its draw hook copies every
+// draw's indices (hooks/draw.cpp): ~1,600 draws a frame in a fight read, ranged, rebased and uploaded theirs every
+// time, half of the render thread (12 of 25 ms, console stack profile). The copy the draw owns is hashed, and a list
+// seen in an earlier frame has a persistent copy in the host format, as CachedIndices has for an address.
+struct UpIndexKey {
+  uint64_t hash;
+  u32 count, primitive;
+  bool is32;
+  bool operator==(const UpIndexKey &) const = default;
+};
+struct UpIndexKeyHash {
+  size_t operator()(const UpIndexKey &k) const { return size_t(k.hash ^ (uint64_t(k.count) << 8 | k.primitive << 1 | u32(k.is32))); }
+};
+struct UpIndices {
+  PoolSpan copy;
+  u32 bytes = 0, index_count = 0, lo = 0, max_index = 0;
+  bool wide = false;
+  uint64_t seen = 0;  // g_stream_cache_frame of the last draw
+};
+std::unordered_map<UpIndexKey, UpIndices, UpIndexKeyHash> g_up_indices;
+uint64_t g_up_index_bytes = 0, g_up_index_swept = 0, g_up_index_logged = 0;
+uint64_t g_up_index_hits = 0, g_up_index_misses = 0;
+constexpr uint64_t kUpIndexMaxBytes = uint64_t(24) << 20;
+
+void DropUpIndices(UpIndices &c) {
+  if (!c.copy)
+    return;
+  g_stream_cache_bytes -= c.bytes;
+  g_up_index_bytes -= c.bytes;
+  g_copy_pool.Free(c.copy);
+  c.copy = {};
+  c.bytes = 0;
+}
+
+// Once in 60 frames: lists not drawn for 600 frames (30 for one with no copy) are forgotten.
+void SweepUpIndices() {
+  if (g_stream_cache_frame - g_up_index_swept < 60)
+    return;
+  g_up_index_swept = g_stream_cache_frame;
+  std::erase_if(g_up_indices, [](auto &entry) {
+    UpIndices &c = entry.second;
+    if (g_stream_cache_frame - c.seen < (c.copy ? 600u : 30u))
+      return false;
+    DropUpIndices(c);
+    return true;
+  });
+  if (g_stream_cache_frame - g_up_index_logged >= 600) {
+    g_up_index_logged = g_stream_cache_frame;
+    RGPU_INFO("[smwos] immediate indices kept by content (smwos_up_index_cache): {} draws from copies, {} read; {} lists, "
+              "{:.1f} MB", g_up_index_hits, g_up_index_misses, g_up_indices.size(), double(g_up_index_bytes) / 1048576.0);
+    g_up_index_hits = g_up_index_misses = 0;
+  }
+}
+
+bool UpIndexDraw(const UpIndexKey &key, const DrawCall &call, Geometry &g) {
+  SweepUpIndices();
+  const auto it = g_up_indices.find(key);
+  if (it == g_up_indices.end() || !it->second.copy) {
+    ++g_up_index_misses;
+    return false;
+  }
+  UpIndices &c = it->second;
+  if (c.copy.chunk == g_copy_pool.draining_) {  // its chunk is being emptied: copied again elsewhere
+    DropUpIndices(c);
+    ++g_up_index_misses;
+    return false;
+  }
+  c.seen = g_stream_cache_frame;
+  ++g_up_index_hits;
+  g.first_vertex = u32(int64_t(call.base_vertex) + c.lo);
+  g.vertex_range = c.max_index + 1;
+  g.indexed = true;
+  g.index_count = c.index_count;
+  g.index_view = plume::RenderIndexBufferView(
+      c.copy.Ref(), c.bytes, c.wide ? plume::RenderFormat::R32_UINT : plume::RenderFormat::R16_UINT);
+  return true;
+}
+
+// After a draw read its list into g_indices (as the host draws it, markers included): a copy at its second frame.
+void TrackUpIndices(const UpIndexKey &key, u32 lo, u32 max_index) {
+  const auto [it, made] = g_up_indices.try_emplace(key);
+  UpIndices &c = it->second;
+  const bool again = !made && c.seen != g_stream_cache_frame;
+  c.seen = g_stream_cache_frame;
+  if (!again || c.copy)
+    return;
+  const bool wide = max_index > 0xFFFE;
+  const u32 bytes = u32(g_indices.size()) * (wide ? 4 : 2);
+  if (g_up_index_bytes + bytes > kUpIndexMaxBytes ||
+      g_stream_cache_bytes + bytes > banjo::renut_gpu::StreamCacheMaxBytes(kStreamCacheMaxBytes))
+    return;
+  const PoolSpan copy = g_copy_pool.Allocate(bytes);
+  if (!copy)
+    return;
+  if (wide) {
+    auto *out = reinterpret_cast<u32 *>(copy.cpu);
+    for (size_t i = 0; i < g_indices.size(); ++i)
+      out[i] = g_indices[i] - lo;
+  } else {
+    RebaseIndices16(reinterpret_cast<uint16_t *>(copy.cpu), lo);
+  }
+  c.copy = copy;
+  c.bytes = bytes;
+  c.index_count = u32(g_indices.size());
+  c.lo = lo;
+  c.max_index = max_index;
+  c.wide = wide;
+  g_up_index_bytes += bytes;
+  g_stream_cache_bytes += bytes;
+}
+
+bool UpIndexCacheOn() {
+  static const bool on = REXCVAR_GET(smwos_up_index_cache);
+  return on;
+}
+
 bool PrepareGeometry(const GuestDevice &device, const DrawCall &call, Geometry &g) {
   const bool expand = call.primitive == kTriangleFan || call.primitive == kQuadList;
   static uint32_t rect_logged = 0;
@@ -8816,6 +8938,8 @@ bool PrepareGeometry(const GuestDevice &device, const DrawCall &call, Geometry &
   u32 lo = 0, max_index = 0;  // host indices are g_indices - lo, the largest max_index
   IndexKey index_key{};
   bool cacheable_indices = false;
+  UpIndexKey up_key{};  // smwos-nx (smwos_up_index_cache)
+  bool cacheable_up = false;
   // rr6-nx (2026-11-03, rr6_strip_markers): the strip's restart markers among g_indices, and the guest's marker value.
   const bool strip = !expand && (call.primitive == kLineStrip || call.primitive == kTriangleStrip);
   u32 markers = 0, guest_marker = 0xFFFFu;
@@ -8827,6 +8951,13 @@ bool PrepareGeometry(const GuestDevice &device, const DrawCall &call, Geometry &
       is32 = call.up_indices_32;
       endian = is32 ? 2 : 1;
       src = call.up_indices + size_t(call.start_index) * (is32 ? 4 : 2);
+      if (call.count && call.count <= kMaxDrawIndices && UpIndexCacheOn()) {
+        up_key = {banjo::renut_gpu::ContentHash64(src, size_t(call.count) * (is32 ? 4 : 2)), call.count, call.primitive,
+                  is32};
+        cacheable_up = true;
+        if (UpIndexDraw(up_key, call, g))
+          return true;
+      }
     } else {
       const auto *ib = GuestPtr<const d3d::IndexBuffer>(device.U32(d3d::kDeviceOffsetIndexBuffer));
       if (!ib)
@@ -8951,6 +9082,8 @@ bool PrepareGeometry(const GuestDevice &device, const DrawCall &call, Geometry &
         alloc.ref, bytes, wide ? plume::RenderFormat::R32_UINT : plume::RenderFormat::R16_UINT);
     if (cacheable_indices)
       TrackIndices(index_key, lo, max_index);
+    if (cacheable_up)
+      TrackUpIndices(up_key, lo, max_index);
   }
   return true;
 }
@@ -13787,6 +13920,12 @@ namespace {
   return s;
 }
 
+// Web of Shadows: the 2D interface's targets (MakeKey's depth bypass). RenderStateIdLocked reads it too: a kept or cached
+// pipeline of another target pair of the same formats must not answer for these, or the other way round.
+inline bool WebShadowsUiTargets(const Targets &t) {
+  return t.color_count == 1 && t.colors[0]->guest_va == 0x82F70CF8u && t.depth && t.depth->guest_va == 0x82F70D80u;
+}
+
 PipelineKey MakeKey(const GuestDevice &device, const ShaderRecord *vs, const ShaderRecord *ps,
                     const VertexDeclarationRecord *declaration, const Targets &t, u32 primitive,
                     bool per_instance, const u32 *booleans, u32 alpha_test_func, const FetchSpec &fetch_spec) {
@@ -13848,6 +13987,31 @@ PipelineKey MakeKey(const GuestDevice &device, const ShaderRecord *vs, const Sha
   key.stencil_ref_mask = depth_words ? u32(dev.m_ValuesPacket.StencilRefMask) & 0xFFFFFF : 0;
   key.stencil_ref_mask_bf = depth_words ? u32(dev.m_ValuesPacket.StencilRefMaskBF) & 0xFFFFFF : 0;
   key.mode_control = u32(cp.ModeControl) & 0x7;
+  // Web of Shadows: the title UI resumes on the movie's colour target without
+  // a depth clear. Composite these 2D strips/quads in submission order.
+  // Match the three observed pairs, not the shared movie VS alone.
+  if (ps && WebShadowsUiTargets(t) &&
+      ((key.depth_control == 0x00700766u && key.blend_control[0] == 0x01000706u) ||
+       // Gameplay HUD strips and glyphs follow the scene composite with scene depth still bound.
+       (key.depth_control == 0x00000762u && vs->hash != 0xEF2CD75AA587C2AEull &&
+        (key.blend_control[0] == 0x01000706u || key.blend_control[0] == 0x07060706u ||
+         key.blend_control[0] == 0x00010001u ||
+         // The portrait mask and additive overlay must pass the same
+         // depth test as their fill, including while the camera moves.
+         (vs->hash == 0x3ED5EFA76DF1FB62ull &&
+          (key.blend_control[0] == 0x07060400u || key.blend_control[0] == 0x07060106u))))) &&
+      ((vs->hash == 0x3ED5EFA76DF1FB62ull && ps->hash == 0xD9C38A796986C833ull) ||
+       ((vs->hash == 0xEF2CD75AA587C2AEull || vs->hash == 0x38434B73E79E642Aull) &&
+        ps->hash == 0x4C5F9F58E0BA8AA8ull))) {
+    key.depth_control = 0;
+    key.mode_control = (key.mode_control & 4u) | 8u;  // two-sided, clamp UI depth
+    static bool reported_ui = false;
+    if (!reported_ui) {
+      reported_ui = true;
+      RGPU_INFO("[smwos] title UI: depth bypass active at {:08X}", t.colors[0]->guest_va);
+    }
+  }
+
   // ilomilo-nx (2026-11-25, ilomilo_renut_clip_disable; renut-ultimate port 289): PA_CL_CLIP_CNTL's clip_disable (bit
   // 16), the guest's clipping off: the pipeline clamps depth instead of clipping it (pipeline.cpp; bit 3 of
   // mode_control, which keeps bits 0-2 of PA_SU_SC_MODE_CNTL, so older pipeline lists have it clear).
@@ -15498,7 +15662,7 @@ VertexDeclarationRecord &NoDeclaration() {
 // Its D3DVERTEXELEMENT9s (12 bytes each, ended by D3DDECL_END) are at +52 of the declaration, inside the device
 // snapshot, so a draw reads them from its own snapshot; at most 15 before the device's next field (+0x3088). One record
 // per distinct element list; each new list is logged once with its elements, to check the layout.
-constexpr u32 kDeviceDeclarationOffset = 0x2F98;
+constexpr u32 kDeviceDeclarationOffset = 0x2FA0;  // smwos-nx: Katamari 0x2F98, N&B 0x2FA8, this zone -8
 constexpr u32 kDeclarationElementsOffset = 52;
 constexpr u32 kDeviceDeclarationMaxElements = 15;
 // culdcept-nx (2026-11-19): draw.h's field map counts these bytes as the declaration (FieldOfOffset).
@@ -17441,7 +17605,7 @@ uint64_t RenderStateIdWaysLocked(const u32 rs[20], const u32 sig[8], u32 set, ui
 }
 uint64_t RenderStateIdLocked(const u32 rs[20], const Targets &t) {
   u32 sig[8] = {};
-  sig[0] = t.color_count | (t.depth || t.depth_dropped ? 0x100u : 0u);
+  sig[0] = t.color_count | (t.depth || t.depth_dropped ? 0x100u : 0u) | (WebShadowsUiTargets(t) ? 0x200u : 0u);
   for (u32 i = 0; i < t.color_count && i < 4; ++i)
     sig[1 + i] = u32(t.colors[i]->format);
   sig[5] = t.depth ? u32(t.depth->format) : u32(plume::RenderFormat::UNKNOWN);
@@ -30100,6 +30264,17 @@ void ClearTargetsLocked(const u32 *target_words, const float *viewport, u32 flag
               color ? color[3] : 0.0f, depth, stencil, rect ? rect->x1 : -1, rect ? rect->y1 : -1, rect ? rect->x2 : -1,
               rect ? rect->y2 : -1, c0 ? c0->guest_va : 0, targets.width, targets.height,
               targets.depth ? targets.depth->guest_va : 0);
+  }
+
+  // smwos-nx (2026-12-23, stale shadows): a depth-only clear is bounded by its depth target, not by the smaller colour
+  // target left bound (the 1024x1024 shadow map under the 1280x720 one kept its rows 720-1023 from frame to frame).
+  if ((flags & 0xFu) == 0 && targets.depth && targets.color_count && targets.depth->scale == targets.scale &&
+      targets.depth->width >= targets.width && targets.depth->height > targets.height) {
+    targets.color_count = 0;
+    targets.width = targets.depth->width;
+    targets.height = targets.depth->height;
+    targets.guest_width = d3d::SurfaceWidth(targets.depth->size_word);
+    targets.guest_height = d3d::SurfaceHeight(targets.depth->size_word);
   }
 
   // D3D clamps clears to the viewport (CDevice viewport floats at 0x3170; blur-nx: 0x3218, kClearViewportOffset).

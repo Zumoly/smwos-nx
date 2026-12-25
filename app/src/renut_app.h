@@ -22,7 +22,8 @@
 #include "renut_engine/dlc_install.h"
 #include "profiler/profiler.h"
 #include "profiler/profiler_overlay.h"
-#include "game_menu.h"  // blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R, F8)
+#include "game_menu.h"
+#include "smwos_cheats.h"  // blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R, F8)
 #include "shader_prep_screen.h"  // S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)
 #include "me/me_native_system.h"
 // banjo-nx (2026-10-16): Renut's Direct3D-level renderer, the boot choice banjo_renderer = "renut"
@@ -35,7 +36,7 @@
 #endif
 #include "cpu/banjo_enhancements.h"
 #if defined(KATAMARI_BUILTIN_CONFIG)
-#include "katamari_builtin_config.h"  // generated from app/katamari_switch_defaults.toml and katamari_switch.toml (CMake)
+#include "katamari_builtin_config.h"  // generated from app/webshadows_switch_defaults.toml and webshadows_switch.toml (CMake)
 #endif
 namespace katamari::stage_diag {
 void Start();  // src/cpu/katamari_stage_diag.cpp
@@ -99,7 +100,7 @@ public:
     }
 
     // katamari-nx (2026-11-02, sa2-nx's design): the Switch build's fixed settings, compiled in and applied before
-    // katamari.toml, which holds only the player's options (a key added there still overrides these: test runs).
+    // webshadows.toml, which holds only the player's options (a key added there still overrides these: test runs).
     std::string_view BuiltInConfig() const override {
 #if defined(KATAMARI_BUILTIN_CONFIG)
         return kKatamariBuiltInConfig;
@@ -107,7 +108,7 @@ public:
         return {};
 #endif
     }
-    // Without a katamari.toml next to the NRO, the player's default one is written there.
+    // Without a webshadows.toml next to the NRO, the player's default one is written there.
     std::string_view DefaultConfigFile() const override {
 #if defined(KATAMARI_BUILTIN_CONFIG)
         return kKatamariPlayerConfig;
@@ -172,6 +173,7 @@ public:
         RegisterShaderPrepScreen(drawer);
         // blur-nx (2026-11-18, the user's request): the game menu. Attached for good (its constructor adds it), it
         // asks for no ImGui frame while closed (WantsFrame), so the drawer builds none for it then.
+        smwos::cheats::Register();  // smwos-nx (2026-12-23): the cheats' rows
         game_menu_ = std::make_unique<blur::GameMenuDialog>(drawer, config_path(), [this] { return runtime(); },
                                                             [this] { return immediate_drawer(); });
 #if !REX_PLATFORM_SWITCH
@@ -380,7 +382,7 @@ public:
 #if defined(KATAMARI_BUILTIN_CONFIG)
         // The player's settings file. Not renut.toml: the test builds' full one, left on an SD card, would override
         // every built-in setting.
-        paths.config_path = rex::filesystem::GetExecutableFolder() / "katamari.toml";
+        paths.config_path = rex::filesystem::GetExecutableFolder() / "webshadows.toml";
 #endif
         if (paths.game_data_root.empty()) {
             const auto folder = rex::filesystem::GetExecutableFolder();

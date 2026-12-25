@@ -38,6 +38,7 @@
 #include "renut_engine/gpu/render/graphics_options.h"
 #include "renut_engine/gpu/backend/video.h"
 #include <rex/cvar.h>
+#include "smwos_buttons.h"  // smwos-nx: the button prompts
 #if defined(PLUME_DEKO3D)
 #include <plume_deko3d.h>  // port 506: Deko3DReleaseEmptyImageChunks, Deko3DRegionGiveBack
 #endif
@@ -1017,6 +1018,7 @@ struct PendingFill {
   uint32_t blocks_w, blocks_h, depth;
   uint8_t *dst;
   uint32_t row_pitch, slice_pitch;
+  uint32_t swap_faces = 0;  // smwos-nx: the level's width in texels, for smwos::buttons::SwapFaces
 };
 std::vector<PendingFill> g_pending_fills;
 
@@ -1040,6 +1042,8 @@ static bool GuestLevelZero(const uint8_t *p, size_t bytes) {
 }
 // Its counts, logged every 600 frames while a texture is watched.
 uint64_t g_zero_rechecks = 0, g_zero_reuploads = 0, g_zero_marked = 0;
+
+
 
 // Records the copies of every level into 't'. The guest data is read now, or
 // when the command list is submitted if 'defer_read'.
@@ -1079,6 +1083,7 @@ bool Upload(HostTexture &t, const TextureFetch &fetch, bool defer_read) {
   // Host array layers (cube faces, stacked layers); a stacked texture's extra
   // layer (StackedLayers) repeats its last one.
   const uint32_t slices = is_3d_data ? 1 : t.stacked ? StackedLayers(t) : t.depth;
+  bool trigger_sheet = false, face_sheet = false;  // smwos-nx: the button prompts (smwos_buttons.h)
   const uint32_t bs = t.info.block_size;
   uint64_t total_upload_bytes = 0;  // deadpool-nx (deadpool_switch_profiler_counters)
   for (uint32_t level = 0; level < t.mip_levels; ++level) {
@@ -1116,10 +1121,34 @@ bool Upload(HostTexture &t, const TextureFetch &fetch, bool defer_read) {
         return false;
       total_upload_bytes += uint64_t(slice_pitch) * d;
       auto *dst = static_cast<uint8_t *>(staging.cpu);
-      if (defer_read)
-        g_pending_fills.push_back({t.info, fetch, src, blocks_w, blocks_h, d, dst, row_pitch, slice_pitch});
-      else
+      // Match both glyphs by their compressed edge blocks. The texture can
+      // move between loads. The face and stick sheets have the same dimensions.
+      if (!level && w == 256 && h == 256 && slices == 1 && !is_3d_data &&
+          u32(fetch.Format()) == 20 && bs == 4 && t.info.host_block_bytes == 16 &&
+          t.info.conversion == TexelConversion::Copy) {
+        auto row = src;
+        row.y_blocks += 15;
+        uint8_t probe[1024];
+        ReadLevel(t.info, fetch, row, 64, 1, 1, probe, 1024, 1024);
+        constexpr uint8_t left[] = {0xf5,0xbd,0x45,0x29,0x54,0x54,0x54,0x54};
+        constexpr uint8_t right[] = {0xf5,0xbd,0xa6,0x39,0x00,0x02,0x09,0x05};
+        trigger_sheet = !std::memcmp(probe + 10 * 16 + 8, left, 8) &&
+                        !std::memcmp(probe + 53 * 16 + 8, right, 8);
+        static int told = 0;  // the first few only
+        if (trigger_sheet && told++ < 6) RGPU_INFO("[smwos] ZL/ZR tutorial sheet at {:08X}", page << 12);
+        // The letters follow the Switch button that is in the Xbox one's place; by letter, the sheet is right as it is.
+        face_sheet = smwos::buttons::IsFaceSheet(probe) && ::rex::cvar::GetFlagByName("input_xbox_layout") != "false";
+        if (face_sheet && told++ < 6) RGPU_INFO("[smwos] A/B and X/Y prompts swapped, sheet at {:08X}", page << 12);
+      }
+      if (trigger_sheet)
+        smwos::buttons::DrawTriggers(dst, row_pitch, w);
+      else if (defer_read)
+        g_pending_fills.push_back({t.info, fetch, src, blocks_w, blocks_h, d, dst, row_pitch, slice_pitch,
+                                   face_sheet ? w : 0});
+      else {
         ReadLevelParallel(t.info, fetch, src, blocks_w, blocks_h, d, dst, row_pitch, slice_pitch);  // port 171
+        if (face_sheet) smwos::buttons::SwapFaces(dst, row_pitch, w);
+      }
       if (zero_check && !any_zero)  // dishonored-nx (port 104): the level's storage (a packed tail's: the tail)
         any_zero = GuestLevelZero(src.base, size_t(src.pitch_blocks) * src.height_blocks * t.info.guest_block_bytes *
                                                 std::max(1u, layout.depth));
@@ -2964,6 +2993,7 @@ void FlushTextureFillsLocked() {
   for (const PendingFill &f : g_pending_fills) {
     ReadLevelParallel(f.info, f.fetch, f.src, f.blocks_w, f.blocks_h, f.depth, f.dst, f.row_pitch,
                       f.slice_pitch);  // port 171
+    if (f.swap_faces) smwos::buttons::SwapFaces(f.dst, f.row_pitch, f.swap_faces);
   }
   g_pending_fills.clear();
 }

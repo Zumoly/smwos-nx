@@ -1,0 +1,43 @@
+# smwos-nx (2026-12-16): Renut hooks placed by hand in Spider-Man: Web of Shadows (XDK 2.0.6995). `<D3D name> <address or -> <evidence>`.
+# These win over tools/smwos_hook_remap.py's other sources (the state tables, xdk_sigmatch exact hits, the link-order leads).
+D3DDevice_Swap 82AC4E48 the only VdSwap caller; also calls VdGetSystemCommandBuffer, VdPersistDisplay
+Direct3D_CreateDevice 82AC1200 53 insns (6534 table 53); the only caller of the device init 82ACD8A8 (RtlInitializeCriticalSection, VdInitializeEngines path, SetRingBufferParameters, InitializePresentationParameters)
+D3D_InitializePresentationParameters 82ACD378 143 insns (table 143); VdQueryVideoMode, CreateTexture, CreateSurface, SetRenderTarget, SetDepthStencilSurface, SetGammaRamp, SetPWLGamma
+D3DDevice_SetGammaRamp 82AB8658 49/49, called first by InitializePresentationParameters (Katamari's order)
+D3DDevice_SetPWLGamma 82AB8720 49/49, called second by InitializePresentationParameters
+D3D_SynchronizeToPresentationInterval 82AC4C68 called by Swap (5632 lead agrees)
+D3D_XenonGpu_Initialize 82ACF458 116/116, called by the device init
+D3D_InitializeApiState 82ACD110 154/154, called by the device init
+D3D_CDevice_Uninitialize - not placed (shutdown only)
+D3D_CDevice_BeginRingManual - not placed
+D3D_RingBufferDeviceAllocate 82AB9CF0 121/129, its callers allocate inline data (link-order lead d=176)
+D3D_CDevice_BlockOnFence 82ABA260 51/49: KickOff then CBlocker_Check, called by Swap, LockResource, Destroy
+D3D_CBlocker_Check 82AC0C10 52/53, called by BlockOnFence (6274 and 5632 leads agree)
+D3DDevice_DrawIndexedTessellatedVertices - not placed
+D3DDevice_ClearF - not placed (82ACE8B0's only caller chain has no static caller)
+D3DDevice_Clear - not placed
+D3DDevice_Resolve 82ABFCB0 915/949, the largest D3D function after the shader compiler; called from the game's render code; EndTiling calls it
+D3DDevice_BeginTiling 82AC8CE0 291/293: stores Count (r5) at device+12748 and copies the tile rects (r6) to +12752; game-called
+D3DDevice_EndTiling 82AC9170 302/304: reads TileCount +12748, ResolveFlags r4, pResolveRects r5 (default +12752), pDestTexture r6, pClearColor r7, r9, pParameters r10; calls Resolve
+D3DDevice_Present - not in this game (the game calls Swap itself, sub_82939360)
+D3DDevice_CreateSurface 82ABD0C8 78/74, called by InitializePresentationParameters after CreateTexture 82ABCFA8
+D3D_UnlockResource 82AB5048 67/67, called by D3DVertexBuffer_Unlock / D3DConstantBuffer_Unlock
+D3D_LockResource 82AB4DB0 165/141, called by D3DVertexBuffer_Lock / D3DIndexBuffer_Lock
+D3DCubeTexture_GetCubeMapSurface 82ABCDF0 45/46 link-order lead (5632 too)
+D3DDevice_CreateVertexBuffer - not placed (no game call found)
+D3DDevice_CreateIndexBuffer - not placed (no game call found)
+D3DDevice_CreateVertexShader 82AB49B8 60/60, 33 game callers, calls XGRegisterVertexShader 82AB4368
+D3DDevice_CreatePixelShader 82AB48A8 68/68, 45 game callers
+D3DDevice_SetTexture_Inline - the 5632 match is a 6-instruction getter
+D3DDevice_SetStreamSource 82AB8420 72/71 link-order lead (the block +72)
+D3D_SetViewport 82AB8930 150/153 link-order lead (the block +72)
+D3DDevice_SetPredication - not placed
+D3D_CleanupGprAllocationSetup 82AB3D30 70/69, called by SetShaderGPRAllocation 82AB47C0
+D3DDevice_SetScreenExtentQueryMode 82AC2748 28/28 link-order lead
+D3DDevice_UnsetAll 82AC1048 68/68 link-order lead
+D3D_ResetAllState 82AB8838 61/61, called by Swap and the device init
+D3DDevice_SetVertexShaderConstantB - not placed
+D3DDevice_SetPixelShaderConstantB - not placed
+sub_824EFBC8 82AC8CE0 BeginTiling (raw hook, Katamari's TileCount +0x31C4 = 12740; here +12748)
+sub_824F0150 82AC9170 EndTiling (raw hook)
+D3DDevice_AddRef - not placed (the 6534 lead 82ABB3C8 is D3DSurface_UnlockRect, an exact hit)

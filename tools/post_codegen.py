@@ -229,7 +229,8 @@ def main():
         print(codegen_stamp.WARNING, flush=True)
         if os.environ.get('RENUT_POST_CODEGEN_STRICT') == '1':
             sys.exit(1)
-    if codegen_stamp.header(gen, tree) and tree == 'other':
+    # smwos-nx (2026-12-24): not in a resumed run (RENUT_POST_FROM): the header holds the macros of the steps left out.
+    if not _POST_FROM and codegen_stamp.header(gen, tree) and tree == 'other':
         print('post_codegen: the generated header put back as it was before any step (post_codegen.pch)', flush=True)
     # cpu_aggressive (2026-10-16): the late rewrites below change statements the analyses parse (r1l for ctx.r1,
     # REX_LR_WRITE_SAME, computed gotos, hoisted checks): on a tree that was processed before they are taken back out

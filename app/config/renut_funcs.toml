@@ -1,58 +1,203 @@
-# katamari-nx: named functions and function boundaries of Beautiful Katamari (docs/katamari-notes.md, "Code generation").
+# smwos-nx: named functions and function boundaries of Spider-Man: Web of Shadows (docs/smwos-notes.md).
 [functions]
-# First codegen (2026-10-30): three "target not in any function", each a function reached only by a tail jump from a
-# thunk, after its neighbour's blr / bctr and padding (tools/ppc_dis.py):
-#   0x825387E8 from 0x82538814 (`addi r3,r3,-4; b 0x825387E8`): `addi r11,r3,4; lwz r10,4(r11); addi r3,r10,1;
-#     stw r3,4(r11); blr` (an AddRef through an adjusted this).
-#   0x8266DEA0 from 0x82270930 (`b 0x8266DEA0`): `mr r11,r4; mr r4,r3; mr r3,r11; lwz r10,0(r11); lwz r11,136(r10);
-#     bctr` (a virtual call through the second argument's vtable, slot 34).
-#   0x82408488 from 0x823DD968 (`addi r3,r11,288; b 0x82408488`): a table lookup that tail-calls sub_824A3650.
-"0x825387E8" = { }
-"0x8266DEA0" = { }
-"0x82408488" = { }
-# Second codegen: three "Unresolved conditional branch". Each target is a `li r3,0; blr` tail that the scanner left
-# outside the function branching to it (0x822AC5C0's function ends at the blr before it; sub_82685530 is a registered
-# start that branches back to 0x82685528, its entry stub's tail). Declared as functions of their own, the branches
-# become conditional tail calls with the same effect (return 0). 0x82685520 (`cmplwi cr6,r4,0; bne cr6,0x82685530`,
-# then the tail) is the entry stub of the function the scanner started at 0x82685530: declared as one function over
-# the whole body (the generator emits no fall-through into a next function, and refuses overlapping declarations).
-"0x822AC5E8" = { end = 0x822AC5F0 }
-"0x82685520" = { end = 0x826855C8 }
+# First codegen (2026-12-16): two "target not in any function", each reached only by a tail jump:
+#   0x82A05A28 from 0x82A03BEC (`addi r3,r3,-4; b`): a thunk `addi r3,r3,4; b 0x829FF350` (adjusted-this call).
+#   0x82A564B0 from 0x82A4B99C (`lwz r3,108(r3); b`): a leaf copying two words from r4 to r3+40/+44, then blr.
+"0x82A05A28" = { }
+"0x82A564B0" = { }
+# Second codegen: "Unresolved conditional branch to 0x82A5AA48 from 0x82A5AA68": a list search 0x82A5AA20-0x82A5AA74
+# (`lis r11,0x82D5; lwz r11,11612(r11)` ... tail `b 0x82A658F0`) whose found-path 0x82A5AA50 the scanner made a
+# function of its own; declared whole.
+"0x82A5AA20" = { size = 0x54 }
+# Third codegen: unwind funclet 0x829B7A30-0x829B7A84 (`addi r31,r12,-224`, a destructor loop, then the no-return
+# `bl 0x82B2B710`); the scanner ended it before its loop exit 0x829B7A78. Declared whole.
+"0x829B7A30" = { size = 0x54 }
 
-# katamari-nx (2026-10-30 evening, the register-diet codegen): split pieces that read non-volatile registers their
-# parent set up (tools/read_before_write.py on code generated WITH non_volatile_as_local, out/audit/gen2; the pieces
-# also listed in overrides.toml carry the mark there). Without it sub_824CF3F8 read a zeroed r31 and handed a wrong
-# frame to its __finally funclet: the boot crash of the first diet build.
-"0x824C97F0" = { share_registers = true }  # reads r30
-"0x824C9B80" = { share_registers = true }  # reads r30
-"0x827F91D4" = { share_registers = true }  # reads r31
-"0x828C74A8" = { share_registers = true }  # reads r24 r26 r27 r29
-"0x828C8DE8" = { share_registers = true }  # reads r30
-"0x828CC530" = { share_registers = true }  # reads r22
-"0x828D0AC8" = { share_registers = true }  # reads r29
-"0x828D27B0" = { share_registers = true }  # reads r30
-"0x828D2B28" = { share_registers = true }  # reads r17
-"0x828D6CA0" = { share_registers = true }  # reads r25
-"0x828D7780" = { share_registers = true }  # reads r15 r17 r27 r28 r29 r30
-"0x828E4F78" = { share_registers = true }  # reads r18 r19 r28
-"0x828ED618" = { share_registers = true }  # reads f26 f27 f28 f29 f30 r14 r22 r23 r26 r31
-"0x82904F58" = { share_registers = true }  # reads r22 r24
-"0x82912CF0" = { share_registers = true }  # reads r30
-"0x82917C90" = { share_registers = true }  # reads r26
-"0x8291A458" = { share_registers = true }  # reads r28 r29
-"0x82927520" = { share_registers = true }  # reads f31 r16 r17 r18 r23 r25 r28 r29
-"0x8292FC58" = { share_registers = true }  # reads r24 r25 r26
-"0x829304B8" = { share_registers = true }  # reads r25 r29
-"0x82939A30" = { share_registers = true }  # reads r28
-"0x8293C418" = { share_registers = true }  # reads r31
-"0x8293D220" = { share_registers = true }  # reads r22
-"0x829462A0" = { share_registers = true }  # reads r28 r30
-"0x829469A8" = { share_registers = true }  # reads r16 r22 r24 r25 r29
-"0x82949378" = { share_registers = true }  # reads r20 r28 r29 r30
-"0x82949DE8" = { share_registers = true }  # reads f31 r22 r23 r24 r25
-"0x82970030" = { share_registers = true }  # reads r28
-"0x829EC658" = { share_registers = true }  # reads v69 v72
-"0x829ECA00" = { share_registers = true }  # reads v69
-"0x829ECCC0" = { share_registers = true }  # reads v69 v72
-"0x829ECF28" = { share_registers = true }  # reads v69
-"0x829EE070" = { share_registers = true }  # reads v64 v65
+# smwos-nx: entries from pointer_scan.py / code_pointer_scan.py on out/gaps (data and lis/addi pointers into gaps)
+"0x82431E80" = { }
+"0x82431E90" = { }
+"0x82431EA0" = { }
+"0x82431EB0" = { }
+"0x82431EC0" = { }
+"0x82431ED0" = { }
+"0x82431EE0" = { }
+"0x82431EF0" = { }
+"0x82431F00" = { }
+"0x82431F10" = { }
+"0x82431F20" = { }
+"0x82431F30" = { }
+"0x82431F40" = { }
+"0x82431F50" = { }
+"0x82431F60" = { }
+"0x82431F70" = { }
+"0x82431F80" = { }
+"0x82431F90" = { }
+"0x82431FA0" = { }
+"0x82431FB0" = { }
+"0x82431FC0" = { }
+"0x82431FD0" = { }
+"0x82431FE0" = { }
+"0x82431FF0" = { }
+"0x82432000" = { }
+"0x82432010" = { }
+"0x82432020" = { }
+"0x82432030" = { }
+"0x82432040" = { }
+"0x82432050" = { }
+"0x82432060" = { }
+"0x82432070" = { }
+"0x82432080" = { }
+"0x82432090" = { }
+"0x824320A0" = { }
+"0x824320B0" = { }
+"0x824320C0" = { }
+"0x824320D0" = { }
+"0x824320E0" = { }
+"0x824320F0" = { }
+"0x82432100" = { }
+"0x82432110" = { }
+"0x82432120" = { }
+"0x82432130" = { }
+"0x82432140" = { }
+"0x82432150" = { }
+"0x82432160" = { }
+"0x82432170" = { }
+"0x82432180" = { }
+"0x82432190" = { }
+"0x824321A0" = { }
+"0x824321B0" = { }
+"0x824321C0" = { }
+"0x824321D0" = { }
+"0x824321E0" = { }
+"0x824321F0" = { }
+"0x82432200" = { }
+"0x82432210" = { }
+"0x82432220" = { }
+"0x82432230" = { }
+"0x82432240" = { }
+"0x82432250" = { }
+"0x82432260" = { }
+"0x82432270" = { }
+"0x82432280" = { }
+"0x82432290" = { }
+"0x824322A0" = { }
+"0x824322B0" = { }
+"0x824322C0" = { }
+"0x824322D0" = { }
+"0x824322E0" = { }
+"0x824322F0" = { }
+"0x82432300" = { }
+"0x82432310" = { }
+"0x82432320" = { }
+"0x82432330" = { }
+"0x82432340" = { }
+"0x82432350" = { }
+"0x82432360" = { }
+"0x82432370" = { }
+"0x82432380" = { }
+"0x82432390" = { }
+"0x824323A0" = { }
+"0x824323B0" = { }
+"0x824323C0" = { }
+"0x824323D0" = { }
+"0x824323E0" = { }
+"0x824323F0" = { }
+"0x82432400" = { }
+"0x82432410" = { }
+"0x82432420" = { }
+"0x82432430" = { }
+"0x82432440" = { }
+"0x82432450" = { }
+"0x82432460" = { }
+"0x82432470" = { }
+"0x82432480" = { }
+"0x82432490" = { }
+"0x824324A0" = { }
+"0x824324B0" = { }
+"0x824324C0" = { }
+"0x824324D0" = { }
+"0x824324E0" = { }
+"0x824324F0" = { }
+"0x82432500" = { }
+"0x82432510" = { }
+"0x82432520" = { }
+"0x82432530" = { }
+"0x82432540" = { }
+"0x82432550" = { }
+"0x82432560" = { }
+"0x82432570" = { }
+"0x82432580" = { }
+"0x82432590" = { }
+"0x824325A0" = { }
+"0x824325B0" = { }
+"0x824325C0" = { }
+"0x824325D0" = { }
+"0x824325E0" = { }
+"0x824325F0" = { }
+"0x82432600" = { }
+"0x82432610" = { }
+"0x82432620" = { }
+"0x82432630" = { }
+"0x82432640" = { }
+"0x82432650" = { }
+"0x82432660" = { }
+"0x82432670" = { }
+"0x82432680" = { }
+"0x82432690" = { }
+"0x824326A0" = { }
+"0x824326B0" = { }
+"0x824326C0" = { }
+"0x824326D0" = { }
+"0x824326E0" = { }
+"0x824326F0" = { }
+"0x82432700" = { }
+"0x82432710" = { }
+"0x82432720" = { }
+"0x82432730" = { }
+"0x82432740" = { }
+"0x82432750" = { }
+"0x82432760" = { }
+"0x82432770" = { }
+"0x82432780" = { }
+"0x82432790" = { }
+"0x824327A0" = { }
+"0x824327B0" = { }
+"0x824327C0" = { }
+"0x824327D0" = { }
+"0x824327E0" = { }
+"0x824327F0" = { }
+"0x82432800" = { }
+"0x82432810" = { }
+"0x82432820" = { }
+"0x82432830" = { }
+"0x82432840" = { }
+"0x82432850" = { }
+"0x82432860" = { }
+"0x82432870" = { }
+"0x82432880" = { }
+"0x82432890" = { }
+"0x824328A0" = { }
+"0x824328B0" = { }
+"0x829DBC38" = { }
+"0x829DBC48" = { }
+"0x829F9AA8" = { }
+"0x829F9AF0" = { }
+"0x829FE168" = { }
+"0x829FE170" = { }
+"0x829FE470" = { }
+"0x82A03BC8" = { }
+"0x82A03BD0" = { }
+"0x82A04B68" = { }
+"0x82A05DE0" = { }
+"0x82A05E00" = { }
+"0x82A05E18" = { }
+"0x82A05E20" = { }
+"0x82A05E28" = { }
+"0x82A05E30" = { }
+"0x82A4B708" = { }
+"0x82A52F80" = { }
+"0x82A8D8E8" = { }
+"0x82A9C518" = { }
+"0x82AEFD20" = { }
+"0x82B41350" = { }
+"0x82B41360" = { }

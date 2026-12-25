@@ -1172,6 +1172,18 @@ REXCVAR_DEFINE_BOOL(renut_dynamic_restart, true, "Renut",
                     "resolution comes back on and at a change of mode. false: they carry on from before, as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// smwos-nx (2026-12-23, the user: "car explosion seems to still make fps dip"): run 034, the worst ten seconds: single
+// GPU frames of 88 to 107 ms at an explosion, against an average that took half a second to see them and one step
+// down (720 to 684) five seconds later. Now two GPU frames in a row over this (and over the CPU side's time: else
+// nothing is gained) take the range's low height at once, and it stays there for the hold.
+REXCVAR_DEFINE_DOUBLE(smwos_dynamic_spike_ms, 0.0, "Nuts&Bolts/Graphics",
+                      "banjo_renut_dynamic_resolution: two GPU frames in a row longer than this many ms take the low "
+                      "height at once (0: off)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_DOUBLE(smwos_dynamic_spike_hold_s, 2.0, "Nuts&Bolts/Graphics",
+                      "smwos_dynamic_spike_ms: seconds after the last such frame before the height may rise")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 void NoteGpuFrameForDynamicResolution(double gpu_ms) {
   const int mode = g_dynamic_docked ? 1 : 0;
   const int count = g_dynamic_active.load(std::memory_order_relaxed);  // rr6-nx (2026-11-22): 0 while its switch is off
@@ -1234,6 +1246,17 @@ void NoteGpuFrameForDynamicResolution(double gpu_ms) {
       cpu_average = cpu_average > 0.0 ? cpu_average * 0.94 + cpu_side * 0.06 : cpu_side;
     budget = std::max(budget, cpu_average);
   }
+  // smwos-nx (smwos_dynamic_spike_ms)
+  static const double spike_ms = REXCVAR_GET(smwos_dynamic_spike_ms);
+  static const double spike_hold = REXCVAR_GET(smwos_dynamic_spike_hold_s);
+  static double last_gpu_ms = 0.0;
+  static std::chrono::steady_clock::time_point last_spike{};
+  const bool spike = spike_ms > 0.0 && std::min(gpu_ms, last_gpu_ms) > std::max(spike_ms, budget);
+  last_gpu_ms = gpu_ms;
+  if (spike)
+    last_spike = now;
+  const bool held = spike_ms > 0.0 && last_spike != std::chrono::steady_clock::time_point{} &&
+                    std::chrono::duration<double>(now - last_spike).count() < spike_hold;
   // sasrt-nx (2026-11-09, sasrt_dynamic_up_room_ms): the predicted time a step up must stay at or under.
   static const double up_room = REXCVAR_GET(sasrt_dynamic_up_room_ms);
   const double up_limit = up_room > 0.0 ? budget - up_room : budget * 0.85;
@@ -1256,6 +1279,8 @@ void NoteGpuFrameForDynamicResolution(double gpu_ms) {
   } else if (step > 0 && banjo::renut_gpu::MemoryCritical() &&
              (since >= 2.0 || g_dynamic_emergency_step.exchange(false, std::memory_order_relaxed))) {
     next = step - 1;  // sasrt-nx (2026-11-09, sasrt_memory_governor; port 58): a smaller set of targets for the heap
+  } else if (step > 0 && spike && since >= 0.25) {
+    next = 0;
   } else if (step > 0 && since >= down_s && average > budget) {  // port 617: banjo_renut_dynamic_down_s, 5 s as before
     // Port 617 (banjo_renut_dynamic_down_to_room): under the step-up limit, so the step down has the room a step up
     // asks for (the budget when that limit is not above 0).
@@ -1284,7 +1309,7 @@ void NoteGpuFrameForDynamicResolution(double gpu_ms) {
                   "{} MB (sasrt_dynamic_up_memory)", heights[step + 1], free_mb, need_mb,
                   banjo::renut_gpu::MemoryLowMarkMb());
     }
-    if (predicted(step + 1) > up_limit || banjo::renut_gpu::MemoryLow() || !memory_ok)  // port 58: the governor
+    if (held || predicted(step + 1) > up_limit || banjo::renut_gpu::MemoryLow() || !memory_ok)  // port 58: the governor
       fits_since = now;
     if (since >= up_seconds && std::chrono::duration<double>(now - fits_since).count() >= up_seconds) {
       next = step + 1;

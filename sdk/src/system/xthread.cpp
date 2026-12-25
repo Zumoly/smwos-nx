@@ -1384,6 +1384,7 @@ void ApplyGuestCoreLayoutAtWait() {
 
 #if REX_PLATFORM_SWITCH
 extern "C" thread_local bool g_rex_yield_backoff_exempt;
+extern "C" bool RexSmartNap();  // smwos-nx (2026-12-25; threading_posix.cpp)
 #endif
 
 X_STATUS XThread::Delay(uint32_t processor_mode, uint32_t alertable, uint64_t interval) {
@@ -1422,6 +1423,9 @@ X_STATUS XThread::Delay(uint32_t processor_mode, uint32_t alertable, uint64_t in
       const bool sleep_low_prio = priority_ <= rex::thread::ThreadPriority::kBelowNormal;
 #endif
       if (sleep_low_prio) {
+#if REX_PLATFORM_SWITCH
+        if (!RexSmartNap())
+#endif
         rex::thread::Sleep(std::chrono::microseconds(100));
       } else {
         rex::thread::MaybeYield();
