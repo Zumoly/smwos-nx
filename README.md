@@ -28,7 +28,7 @@ The game has not been played from start to finish on it. Known faults:
 
 | Area | What |
 | --- | --- |
-| **Switch button prompts** | A / B and X / Y change places wherever the game shows them, inside texts too, so a prompt names the Switch button you press. LT / RT are redrawn as **ZL** (red) and **ZR** (blue) at the original size. It is done as the textures are uploaded: the game's files are not changed. `input_xbox_layout = false` keeps the original letters |
+| **Switch button prompts** | A / B and X / Y change places wherever the game shows them, inside texts too, so a prompt names the Switch button you press. LT / RT are redrawn as **ZL** (red) and **ZR** (blue), wider than the original so that the letters are easy to read. It is done as the textures are uploaded: the game's files are not changed. `input_xbox_layout = false` keeps the original letters |
 | **Picture** | The renderer bound to this game's XDK (2.0.6995); the HUD, mission text, radar, health portrait and prompts, which the game writes straight into the GPU's command ring |
 | **Speed** | Exact event pulses, short waits that end when a job group finishes, the main thread put first, native NEON audio mixing, kept index lists, dynamic resolution (540 to 720 lines, the HUD at full size) with a fast drop for explosions, link-time and profile-guided optimisation |
 | **Controls** | One player on any controller; only the controller in use rumbles; a button map per player |
@@ -79,6 +79,7 @@ The disc this was made with: title 41560815, media 638BF87A, version 0.0.0.1, no
    python tools/smwos_cheats_inserts.py
    python tools/smwos_phases_inserts.py
    python tools/smwos_audio_inserts.py
+   python tools/smwos_buttons_inserts.py
    python tools/hook_bypass_check.py
    ```
 4. **Shaders:** `python tools/renut_shader_dump.py --image out/renut_image.bin --out out/renut_shader_dump` takes the 594 shaders of

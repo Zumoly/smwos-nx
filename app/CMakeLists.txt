@@ -550,6 +550,7 @@ set(RENUT_SOURCES
     src/katamari_keys.cpp
     src/smwos_cheats.cpp  # smwos-nx (2026-12-23): the cheats
     src/smwos_phases.cpp
+    src/smwos_buttons.cpp  # smwos-nx (2026-12-27): ZL and ZR wider
     src/game_menu.cpp  # blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R on the Switch, F8 on the PC)
     src/gamer_picture.cpp  # pokersmash-nx (2026-11-25): the gamer picture from a Switch user's icon (keys off here)
     src/shader_prep_screen.cpp  # S4ep2-XBLA-nx: the "Preparing shaders" screen (s4ep2_prepare_shaders_list)
@@ -1783,7 +1784,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
         AUTHOR "Zumoly"
-        VERSION "0.1.28"
+        VERSION "0.1.29"
         ${RENUT_ICON_ARG})
 endif()
 

@@ -53,14 +53,20 @@ inline bool Ink(int letter, float x, float y) {
   return x >= left && x <= left + 15.5f;
 }
 
+// How much wider than the game does ZL and ZR are drawn (tools/smwos_buttons_inserts.py). 2026-12-27, the user: "ZL and ZR
+// are tiny, do the same upscaling done in the voice reader homebrew": there the pill lies on its side, 1.45 times as wide as
+// high. The game's own panels are half as wide as high; LT's and RT's extent below, 122 x 178, times this is 1.45.
+constexpr float kWiden = 1.45f * 178 / 122;
+
 // The sheet at (u, v), in texels of its 256x256 level: SwitchLauncher's button (drawButtonFace: a pill, lighter to the top,
-// darker to the bottom, over a dark one a little lower), white letters.
+// darker to the bottom, over a dark one a little lower), white letters. Squeezed here, right again once drawn wider.
 inline Texel Sample(float u, float v) {
   const bool right = u >= 128;
-  const float x = right ? u - 128 : u;
   constexpr float X0 = 3, X1 = 125, Y0 = 39, Y1 = 217, kDrop = 9;  // LT's and RT's own extent
+  constexpr float W = (X1 - X0) * kWiden;                          // as drawn, in the texels of v
+  const float x = ((right ? u - 128 : u) - X0) * kWiden;
   const auto pill = [&](float top, float bottom) {
-    const float r = (X1 - X0) / 2, cx = (X0 + X1) / 2, cy = std::clamp(v, top + r, bottom - r);
+    const float r = (bottom - top) / 2, cx = std::clamp(x, r, W - r), cy = (top + bottom) / 2;
     return (x - cx) * (x - cx) + (v - cy) * (v - cy) <= r * r;
   };
   const float face[3] = {right ? 44.f : 177.f, right ? 98.f : 45.f, right ? 190.f : 52.f};  // its X blue, its B red
@@ -70,8 +76,9 @@ inline Texel Sample(float u, float v) {
     return {face[0] * .28f + ink[0] * .72f, face[1] * .28f + ink[1] * .72f, face[2] * .28f + ink[2] * .72f, 1};
   }
   const float height = Y1 - kDrop - Y0, t = (v - Y0) / height * 2 - 1;  // -1 the top, 1 the bottom
-  const float ly = v - (Y0 + height / 2 - 31), lx = x - (64 - 44);
-  if (Ink('Z', lx, ly) || Ink(right ? 'R' : 'L', lx - 48, ly)) return {255, 255, 255, 1};
+  constexpr float kLetter = 1.6f;                                      // 64 x 99 each, 14 apart
+  const float ly = (v - (Y0 + height / 2)) / kLetter + 31, lx = (x - W / 2) / kLetter + 44.5f;
+  if (Ink('Z', lx, ly) || Ink(right ? 'R' : 'L', lx - 49, ly)) return {255, 255, 255, 1};
   const float to = t < 0 ? 255.f : 0.f, k = t < 0 ? -t * .42f : t * .36f;
   return {face[0] + (to - face[0]) * k, face[1] + (to - face[1]) * k, face[2] + (to - face[2]) * k, 1};
 }
