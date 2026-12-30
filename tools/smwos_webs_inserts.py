@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""smwos-nx: a wall run's web that stayed on Spider-Man for good (the user, 2026-12-30). Idempotent; run again after a
+"""smwos-nx: for a wall run's web that stays on Spider-Man for good (the user, 2026-12-30). It does NOT fix that report:
+on the console the webs still stay (docs/smwos-notes.md). It covers only a pack without kill_web. Idempotent; run again after a
 codegen.   python tools/smwos_webs_inserts.py [app/generated]
 sub_828BFD08(web shooter, id, f1 = seconds) runs the script function kill_web(uint,num), whose handle is at +24. Only 8 of
 the 94 packs with the web shooter's script have that function (MEGACITY, the free city, is one; the missions' ACT1_PRELUDE is

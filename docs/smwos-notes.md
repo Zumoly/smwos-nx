@@ -392,15 +392,19 @@ ports 794-795, copied 2026-12-16 with `git archive`). Port owner Zumoly. Game da
   29.5 fps, render 9-21 ms, GPU 22-30 ms. The log does not record the clocks; GPU time at equal draws matches 036's and 039's stock runs.
 - Released as source on GitHub (Zumoly/smwos-nx, v0.1.28), no NRO: it holds the game's recompiled code.
 
-## Webs that stay on Spider-Man (smwos-042, 12-30)
+## Webs that stay on Spider-Man (smwos-042, 12-30): NOT FIXED
+- Correction (12-30, after a run of 042 on the console): the webs still stay on him there, in pairs. The cause and the fix below are for one possible
+  case only and do not explain the report; the real cause is not known. In unaltered PC sessions the mission's handles were all present (kill_web 2A,
+  kill_webs 1C), so the fix never ran, and the 3 webs fired there were all removed within 3 s: the bug was not reproduced on the PC.
+- The same console run also froze in the pod fight (no error in the log). Cause unknown; that 042's change plays a part is not ruled out.
 - Report: run at a wall, press the button for the running start; the web shot at the wall stays on him, also in cutscenes, and they add up.
-- Cause, in the game's data: 828BFD08 removes one web by calling the script function kill_web(uint,num) through the handle at shooter+0x18. The packs
+- Supposed cause (not the reported one), in the game's data: 828BFD08 removes one web by calling the script function kill_web(uint,num) through the handle at shooter+0x18. The packs
   leave out script functions their own scripts do not use: of the 94 packs with fire_web_adv only 8 have kill_web (MEGACITY is one, ACT1_PRELUDE
   is not). There the handle is -1, the call does nothing, the caller forgets the web's id, and nothing can remove it any more.
-- Fix: tools/smwos_webs_inserts.py. With the handle at -1, 828BFD08 calls 828BFC58 (kill_webs(num), in all 94 packs) with the same time. It removes
+- What tools/smwos_webs_inserts.py does: with the handle at -1, 828BFD08 calls 828BFC58 (kill_webs(num), in all 94 packs) with the same time. It removes
   every web of the shooter, not only the one asked for. All six callers go through 828BFD08. Packs that have kill_web run as before.
 - Checked on the PC build with the city's pack and the handle set to -1 by hand: the old build kept 6 of 6 webs (the oldest for minutes), the fixed one
-  removed all that were followed to the end, 1.4-1.7 s after firing; with kill_web present 5 of 5 as before. Not checked: the real mission, the console.
+  removed all that were followed to the end, 1.4-1.7 s after firing; with kill_web present 5 of 5 as before. The handle was forced; the missions played did not have it at -1.
 - 042 = PGO + LTO, md5 66a543f1db0e9eaa3a315b585e502858, F:\smwos-work\sync\stage042; the version still reads 0.1.29. hook_bypass_check, fixed_ctx_check
-  and pgo_profile_check clean. Emulator (110 s): boots, menu, starts loading the save, no errors. Not run on the console yet.
+  and pgo_profile_check clean. Emulator (110 s): boots, menu, starts loading the save, no errors. On the console: see the correction above.
 - One PC run (the ~0.1.26 PC build) crashed at the menu on the render thread, in CopyElementWords (vertex_format.cpp), reading guest 0x39660520: not the webs.
