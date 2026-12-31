@@ -81,6 +81,8 @@ The disc this was made with: title 41560815, media 638BF87A, version 0.0.0.1, no
    python tools/smwos_audio_inserts.py
    python tools/smwos_buttons_inserts.py
    python tools/smwos_webs_inserts.py
+   python tools/smwos_script_bool_inserts.py
+   python tools/smwos_webmon_inserts.py
    python tools/hook_bypass_check.py
    ```
 4. **Shaders:** `python tools/renut_shader_dump.py --image out/renut_image.bin --out out/renut_shader_dump` takes the 594 shaders of

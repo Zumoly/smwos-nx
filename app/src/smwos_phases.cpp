@@ -48,7 +48,7 @@ void ApplyThreads(bool next) {  // on the main thread
 }
 }  // namespace
 
-void smwos_phases_frame() {  // sub_828A8828's start: once a frame
+extern void smwos_webmon_frame(); void smwos_phases_frame() { smwos_webmon_frame();  // sub_828A8828's start: once a frame
   using Clock = std::chrono::steady_clock;
   static Clock::time_point start = Clock::now();
   static uint64_t tick0 = SmwosPhaseNow();

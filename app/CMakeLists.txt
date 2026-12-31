@@ -550,6 +550,7 @@ set(RENUT_SOURCES
     src/katamari_keys.cpp
     src/smwos_cheats.cpp  # smwos-nx (2026-12-23): the cheats
     src/smwos_phases.cpp
+    src/smwos_webmon.cpp
     src/smwos_buttons.cpp  # smwos-nx (2026-12-27): ZL and ZR wider
     src/game_menu.cpp  # blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R on the Switch, F8 on the PC)
     src/gamer_picture.cpp  # pokersmash-nx (2026-11-25): the gamer picture from a Switch user's icon (keys off here)

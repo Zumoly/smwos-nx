@@ -392,7 +392,7 @@ ports 794-795, copied 2026-12-16 with `git archive`). Port owner Zumoly. Game da
   29.5 fps, render 9-21 ms, GPU 22-30 ms. The log does not record the clocks; GPU time at equal draws matches 036's and 039's stock runs.
 - Released as source on GitHub (Zumoly/smwos-nx, v0.1.28), no NRO: it holds the game's recompiled code.
 
-## Webs that stay on Spider-Man (smwos-042, 12-30): NOT FIXED
+## Webs that stay on Spider-Man (smwos-042, 12-30): not fixed there (the cause: the 12-31 section)
 - Correction (12-30, after a run of 042 on the console): the webs still stay on him there, in pairs. The cause and the fix below are for one possible
   case only and do not explain the report; the real cause is not known. In unaltered PC sessions the mission's handles were all present (kill_web 2A,
   kill_webs 1C), so the fix never ran, and the 3 webs fired there were all removed within 3 s: the bug was not reproduced on the PC.
@@ -408,3 +408,21 @@ ports 794-795, copied 2026-12-16 with `git archive`). Port owner Zumoly. Game da
 - 042 = PGO + LTO, md5 66a543f1db0e9eaa3a315b585e502858, F:\smwos-work\sync\stage042; the version still reads 0.1.29. hook_bypass_check, fixed_ctx_check
   and pgo_profile_check clean. Emulator (110 s): boots, menu, starts loading the save, no errors. On the console: see the correction above.
 - One PC run (the ~0.1.26 PC build) crashed at the menu on the render thread, in CopyElementWords (vertex_format.cpp), reading guest 0x39660520: not the webs.
+
+## Webs that stay on Spider-Man (12-31): the cause, and the fix in 044
+- To see it: on the ground, run at a wall and press L (LB). On the Switch it happens every time, on the PC never.
+- 043 = 042's code plus a web monitor (app/src/smwos_webmon.cpp, tools/smwos_webmon_inserts.py). Its console log: the web is fired, the game calls
+  kill_web for it 0.2 s later with a good handle, and it never leaves the shooter's list. On the PC the same calls remove it within 0.2 s.
+- Reproduced in the emulator with 043, the user's save and an input_script (LSUP held, LB tapped, RSRIGHT now and then): 5 webs fired, 0 removed.
+- Cause: the script kill_web compares ids with a uint ==, which leaves the integer 1 on the script stack; the branch after it loads that as a float and compares it
+  with 0.0. Those bits are 1.4e-45, a denormal. The Xbox's scalar FPU keeps it; the Switch build runs all game code in the flush mode
+  (BLUR_FPCR_ONE_MODE), where it reads as 0. So "ids equal" read as no, and the web was never found. The PC build switches modes, hence no bug there.
+- Any script that branches on such a == was wrong on the Switch, not only the webs. Which others there are has not been looked at.
+- Fix: tools/smwos_script_bool_inserts.py. The loads before the 16 float compares of the script interpreter (82977B08) go through SingleToDoublePure, which is exact
+  in the flush mode. In both copies: renut_recomp.11.cpp and hot/n_82977B08.h (the localized one, which the Switch build runs; the first alone changes nothing).
+  Run it again after a codegen AND after localize_native.py.
+- tools/smwos_webs_inserts.py (packs without kill_web) stays, now without adding lines: the PGO profile goes by line.
+- Windows can list an old state of the SD card over MTP: a new log shows only after the cable is plugged in again.
+- 044 = PGO + LTO, the fix and the web monitor; md5 41bf523030662adbb1217fbf3f8f04ce, F:\smwos-work\sync\stage044.
+  hook_bypass_check, fixed_ctx_check and pgo_profile_check clean. The same emulator route: 5 webs fired, 5 removed, each within 0.1 s of kill_web; no errors.
+  On the console (12-31, the user): the webs go away. Fixed.

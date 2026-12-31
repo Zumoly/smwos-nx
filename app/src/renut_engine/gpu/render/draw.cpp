@@ -675,7 +675,7 @@ REXCVAR_DECLARE(bool, banjo_renut_neon_compare);  // banjo-nx (2026-10-20, from 
 REXCVAR_DECLARE(bool, banjo_renut_diag_resolve_trace);  // pgr4-nx (A/B 555): banjo_renut_tuning.cpp
 REXCVAR_DECLARE(int32_t, prototype_report_seconds);  // port 744: banjo_renut_tuning.cpp
 
-namespace renut::gpu {
+namespace renut::gpu { bool StaleVertexHeader(uint32_t stream, uint32_t address, uint32_t size_word, uint32_t gpu_address, uint32_t gpu_base);  // smwos-nx: smwos_webmon.cpp
 
 // pgr4-nx (2026-12-09, A/B 548): the back end from the switch table (fixed once resolved): IsDeko3D read a byte of its
 // own (ActiveBackend's, behind a GOT entry) at every draw (0.4 % of the line bench's render thread in e84).
@@ -9366,7 +9366,7 @@ StreamSource GetStreamSource(const GuestDevice &device, const DrawCall &call,
   if (have_vb) {
     const u32 cpu_base = vb_words[0] & ~3u;
     const u32 gpu_base = d3d::CpuToGpuAddress(cpu_base);
-    if (cpu_base >= 0x20000000u && gpu_address >= gpu_base &&
+    if (cpu_base >= 0x20000000u && !StaleVertexHeader(stream, cpu_base, vb_words[1], gpu_address, gpu_base) && gpu_address >= gpu_base &&
         gpu_address - gpu_base < (vb_words[1] & 0x3FFFFFCu)) {
       src.cpu_address = cpu_base + (gpu_address - gpu_base);
       src.data = GuestPtr<const u8>(src.cpu_address);
