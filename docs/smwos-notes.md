@@ -426,3 +426,4 @@ ports 794-795, copied 2026-12-16 with `git archive`). Port owner Zumoly. Game da
 - 044 = PGO + LTO, the fix and the web monitor; md5 41bf523030662adbb1217fbf3f8f04ce, F:\smwos-work\sync\stage044.
   hook_bypass_check, fixed_ctx_check and pgo_profile_check clean. The same emulator route: 5 webs fired, 5 removed, each within 0.1 s of kill_web; no errors.
   On the console (12-31, the user): the webs go away. Fixed.
+- Released as source, v0.1.30 (no NRO). The 044 NRO itself still reads 0.1.29: the number was raised after it was built.
